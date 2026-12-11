@@ -28,6 +28,29 @@ func Configure(s *Service, builtins map[string]display.Theme, guard func(string,
 	s.builtins, s.guardDelete, s.changed = maps.Clone(builtins), guard, changed
 }
 
+// ConfigureValidator registers a Go-side theme validator called during BeginImport.
+func ConfigureValidator(s *Service, validate func(map[string][]byte) error) {
+	s.validate = validate
+}
+
+// ReadFiles returns the raw files of one stored external style for the Go resvg renderer.
+func ReadFiles(s *Service, id string) (map[string][]byte, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if err := s.loadDefinitions(); err != nil {
+		return nil, err
+	}
+	definition, ok := s.definitions[id]
+	if !ok {
+		return nil, unavailable()
+	}
+	dir := filepath.Join(s.dir, id)
+	if err := definition.check(dir); err != nil {
+		return nil, unavailable()
+	}
+	return readRawTree(dir)
+}
+
 func unavailable() error {
 	return fault.New("STYLE_UNAVAILABLE", "The selected style is unavailable. USB output is paused.")
 }
@@ -79,16 +102,30 @@ func (s *Service) loadDefinitions() error {
 		dir := filepath.Join(s.dir, entry.Name())
 		m, err := readManifest(dir)
 		if err != nil || m.ID != entry.Name() || !oneDirectoryName(m.ID) {
-			return invalid()
+			if s.logger != nil {
+				s.logger.Warn("stored_style_skipped", "dir", entry.Name(), "reason", "invalid_manifest")
+			}
+			continue
 		}
+		duplicateBuiltin := false
 		for id := range s.builtins {
 			if strings.EqualFold(id, m.ID) {
-				return duplicate()
+				duplicateBuiltin = true
+				break
 			}
+		}
+		if duplicateBuiltin {
+			if s.logger != nil {
+				s.logger.Warn("stored_style_skipped", "dir", entry.Name(), "reason", "duplicate_builtin")
+			}
+			continue
 		}
 		item, err := inspectDefinition(dir, m)
 		if err != nil {
-			return invalid()
+			if s.logger != nil {
+				s.logger.Warn("stored_style_skipped", "dir", entry.Name(), "reason", "inspect_failed")
+			}
+			continue
 		}
 		next[m.ID] = item
 	}
