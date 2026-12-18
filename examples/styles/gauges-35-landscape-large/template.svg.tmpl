@@ -98,6 +98,9 @@
   <text x="{{fmt2 $metaX}}" y="{{$metaY}}" text-anchor="middle" font-size="{{$groupSize}}" class="group-name">{{xml (truncate "Yu Gothic" 700 $groupSize $metaWidth $circle.Name)}}</text>
   {{- $metaY = add $metaY $rowHeight}}
   {{- end}}
+  {{- if not (and $s.Both (eq $count 2))}}
+  {{- $metaY = add $metaY $rowHeight}}
+  {{- end}}
   {{- range $j, $window := $circle.Windows}}
   {{- $reset := printf "%s ◷ %s" $window.DurationLabel $window.ResetText}}
   {{- $fit := minf 1 (divf $metaWidth (maxf 1 (textWidth "Yu Gothic" 700 $resetSize $reset)))}}
